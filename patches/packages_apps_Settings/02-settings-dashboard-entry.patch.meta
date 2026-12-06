@@ -1,0 +1,9 @@
+Source: ShinkaiProject/shinkai_packages_apps_Settings, branch heptakaideka
+File: res/xml/system_dashboard_fragment.xml
+Original copyright (from the file header, unchanged): Copyright (C) 2016 The Android Open Source Project
+License: Apache-2.0 (see the file header and LICENSE)
+Base this patch applies to: PixelOS-AOSP, branch seventeen (AOSP android-17.0.0_r1)
+Author, date and commit message: NOT changed. This patch is a verbatim diff
+between the Shinkai file and the PixelOS seventeen file. The original
+copyright header inside the file is the attribution; nothing was rewritten.
+Only the spoof_option entry is included. The unrelated additional_settings entry from the same Shinkai hunk was removed, so this patch is spoofing-only.

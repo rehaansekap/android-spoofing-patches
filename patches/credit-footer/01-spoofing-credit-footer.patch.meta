@@ -1,0 +1,10 @@
+Author: Raihan Syeka Pramukastie <rehaansekap@gmail.com>
+Date: 2026-12-06 (today)
+Commit message: Settings: Add source credit footer to Spoofing pages
+Scope: ADDITION ONLY. Original Shinkai / PixelOS / AxionOS / crDroid code,
+author, date and commit message were not changed. This patch only adds
+Footer(stringResource(R.string.spoofing_credit_*)) at the bottom of each
+Spoofing page, plus the spoofing_credit_* strings in custom_strings.xml.
+License of the added lines: Apache-2.0, same as the files they are added to.
+Pages touched: Spoofing hub, TrickyStore, Play Integrity Fix, Pixel props,
+App and game spoofing, TrickyStore target apps.

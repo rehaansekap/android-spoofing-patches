@@ -1,0 +1,9 @@
+Source: ShinkaiProject/shinkai_frameworks_base, branch heptakaideka
+File: services/core/java/com/android/server/security/rkp/DuckRkpManager.java
+Original copyright (from the file header, unchanged): See file header
+License: Apache-2.0 (see the file header and LICENSE)
+Base this patch applies to: PixelOS-AOSP, branch seventeen (AOSP android-17.0.0_r1)
+Author, date and commit message: NOT changed. This patch is a verbatim diff
+between the Shinkai file and the PixelOS seventeen file. The original
+copyright header inside the file is the attribution; nothing was rewritten.
+Files: services/core/java/com/android/server/security/rkp/DuckRkpManager.java, services/core/java/com/android/server/security/rkp/DuckRkpCbor.java, services/core/java/com/android/server/security/rkp/DuckRkpCertificates.java, services/core/java/com/android/server/security/rkp/DuckRkpNative.java, services/core/java/com/android/server/security/rkp/DuckRkpV1.java

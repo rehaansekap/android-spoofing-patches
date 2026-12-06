@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Raihan Syeka Pramukastie <rehaansekap@gmail.com>
+Date: Sat, 6 Dec 2026 12:00:00 +0700
+Subject: [PATCH] Settings: Add source credit footer to Spoofing pages
+
+This patch adds a source credit line at the bottom of every Spoofing
+page in Settings, so the origin of each feature stays visible in the
+ROM itself. No original code, author, date or commit message was
+changed by this patch; it only adds the Footer() calls below and the
+spoofing_credit_* strings.
+
+- Spoofing hub: PixelOS (2024-2025) / Shinkai Project (2026)
+- TrickyStore: crDroid / Shinkai Project, in-ROM TrickyStore based on
+  AxionOS (2025-2026), original TrickyStore module by 5ec1cff
+- Play Integrity Fix: PixelOS (2024-2025) / Shinkai Project (2026)
+- Pixel props: PixelOS / Shinkai Project, PixelPropsUtils by
+  Pixel Experience (2020), StatiXOS, crDroid
+- App and game spoofing: kenway214 (2026) / Shinkai Project (2026)
+- TrickyStore target apps: PixelOS (2024-2025) / Shinkai Project (2026)
+
+---
+diff --git a/src/com/android/settings/system/spoofing/Spoofing.kt b/src/com/android/settings/system/spoofing/Spoofing.kt
+index 067ea49..c5ad7f2 100644
+--- a/src/com/android/settings/system/spoofing/Spoofing.kt
++++ b/src/com/android/settings/system/spoofing/Spoofing.kt
+@@ -41,6 +41,7 @@ import com.android.settings.search.BaseSearchIndexProvider
+ import com.android.settings.security.applock.*
+ import com.android.settingslib.search.SearchIndexable
+ import com.android.settingslib.spa.framework.theme.SettingsSpace
++import com.android.settingslib.spa.widget.ui.Footer
+ 
+ /**
+  * Spoofing hub. Compose host for the same entries the old preference screen had: the two
+@@ -288,6 +289,7 @@ class Spoofing : SettingsPreferenceFragment() {
+                         ),
+                     ),
+                 )
++                Footer(stringResource(R.string.spoofing_credit_main))
+             }
+         }
+     }
+diff --git a/src/com/android/settings/system/spoofing/TrickyStoreContent.kt b/src/com/android/settings/system/spoofing/TrickyStoreContent.kt
+index 390ec7f..49b03e4 100644
+--- a/src/com/android/settings/system/spoofing/TrickyStoreContent.kt
++++ b/src/com/android/settings/system/spoofing/TrickyStoreContent.kt
+@@ -254,6 +254,7 @@ internal fun TrickyStoreContent(state: TsUiState, actions: TsActions) {
+                 }
+ 
+                 Footer(stringResource(R.string.ts_footer_body))
++                Footer(stringResource(R.string.spoofing_credit_trickystore))
+             }
+         }
+     }
+diff --git a/src/com/android/settings/system/spoofing/PlayIntegrityFixContent.kt b/src/com/android/settings/system/spoofing/PlayIntegrityFixContent.kt
+index 0666cee..f52f954 100644
+--- a/src/com/android/settings/system/spoofing/PlayIntegrityFixContent.kt
++++ b/src/com/android/settings/system/spoofing/PlayIntegrityFixContent.kt
+@@ -265,6 +265,7 @@ internal fun PlayIntegrityFixContent(state: PifUiState, actions: PifActions) {
+                 }
+ 
+                 Footer(stringResource(R.string.pif_footer_body))
++                Footer(stringResource(R.string.spoofing_credit_pif))
+             }
+         }
+     }
+diff --git a/src/com/android/settings/system/spoofing/PixelPropsSettings.kt b/src/com/android/settings/system/spoofing/PixelPropsSettings.kt
+index 0e45a4c..29bc799 100644
+--- a/src/com/android/settings/system/spoofing/PixelPropsSettings.kt
++++ b/src/com/android/settings/system/spoofing/PixelPropsSettings.kt
+@@ -70,6 +70,7 @@ import com.android.internal.util.custom.PixelPropsUtils
+ import com.android.settings.R
+ import com.android.settings.security.applock.*
+ import com.android.settingslib.spa.framework.theme.SettingsSpace
++import com.android.settingslib.spa.widget.ui.Footer
+ import com.android.settings.SettingsPreferenceFragment
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
+@@ -466,6 +467,7 @@ private fun PixelPropsContent(context: android.content.Context) {
+                                 )
+                             }
+                             item { Spacer(modifier = Modifier.height(80.dp)) }
++                            item { Footer(stringResource(R.string.spoofing_credit_pixelprops)) }
+                         }
+                     }
+                 }
+diff --git a/src/com/android/settings/system/spoofing/UserSelectedAppSpoofSettings.kt b/src/com/android/settings/system/spoofing/UserSelectedAppSpoofSettings.kt
+index 38b0464..0751b56 100644
+--- a/src/com/android/settings/system/spoofing/UserSelectedAppSpoofSettings.kt
++++ b/src/com/android/settings/system/spoofing/UserSelectedAppSpoofSettings.kt
+@@ -93,6 +93,7 @@ import com.android.settingslib.spa.framework.theme.SettingsShape
+ import com.android.settingslib.spa.framework.theme.SettingsSpace
+ import com.android.settingslib.spa.widget.dialog.getDialogWidth
+ import com.android.settingslib.spa.widget.ui.CategoryTitle
++import com.android.settingslib.spa.widget.ui.Footer
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+@@ -512,6 +513,7 @@ private fun AppSpoofingContent(context: Context) {
+             }
+ 
+             Spacer(modifier = Modifier.height(100.dp))
++            Footer(stringResource(R.string.spoofing_credit_appspoof))
+         }
+     }
+ }
+diff --git a/src/com/android/settings/system/spoofing/TrickyStoreAppSettings.kt b/src/com/android/settings/system/spoofing/TrickyStoreAppSettings.kt
+index cdf36d8..80f8dd0 100644
+--- a/src/com/android/settings/system/spoofing/TrickyStoreAppSettings.kt
++++ b/src/com/android/settings/system/spoofing/TrickyStoreAppSettings.kt
+@@ -76,6 +76,7 @@ import com.android.internal.logging.nano.MetricsProto
+ import com.android.settings.R
+ import com.android.settings.widget.scrollbar
+ import com.android.settingslib.spa.framework.theme.SettingsSpace
++import com.android.settingslib.spa.widget.ui.Footer
+ import com.android.settings.SettingsPreferenceFragment
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
+@@ -644,6 +645,7 @@ private fun TrickyStoreAppSettingsContent(
+                         )
+                     }
+                     item { Spacer(modifier = Modifier.height(80.dp)) }
++                    item { Footer(stringResource(R.string.spoofing_credit_targets)) }
+                 }
+             }
+         }
+diff --git a/res/values/custom_strings.xml b/res/values/custom_strings.xml
+index fb8865d..c68a37f 100644
+--- a/res/values/custom_strings.xml
++++ b/res/values/custom_strings.xml
+@@ -425,6 +425,13 @@
+     <string name="spoofing_reset_defaults_dialog_message">This clears the Play Integrity config, security patch override and GameProps config, and restores the default TrickyStore target list. Your keybox is kept. Play Integrity and the patch level are fetched again shortly afterwards. Enable toggles are not changed.</string>
+     <string name="spoofing_reset_defaults_confirm">Reset</string>
+     <string name="spoofing_reset_defaults_done">Spoofing settings reset</string>
++    <!-- Spoofing source credits (added 2026-12-06 by Raihan Syeka Pramukastie) -->
++    <string name="spoofing_credit_main">Source: PixelOS (2024-2025) / Shinkai Project (2026)</string>
++    <string name="spoofing_credit_trickystore">Source: crDroid / Shinkai Project - in-ROM TrickyStore based on AxionOS (2025-2026), original TrickyStore module by 5ec1cff</string>
++    <string name="spoofing_credit_pif">Source: PixelOS (2024-2025) / Shinkai Project (2026)</string>
++    <string name="spoofing_credit_pixelprops">Source: PixelOS (2024-2025) / Shinkai Project (2026) - PixelPropsUtils: Pixel Experience (2020), StatiXOS, crDroid</string>
++    <string name="spoofing_credit_appspoof">Source: kenway214 (2026) / Shinkai Project (2026)</string>
++    <string name="spoofing_credit_targets">Source: PixelOS (2024-2025) / Shinkai Project (2026)</string>
+ 
+     <!-- Spoofing strings added by Shinkai (verbatim) -->
+     <string name="action_add_installed">Add installed</string>

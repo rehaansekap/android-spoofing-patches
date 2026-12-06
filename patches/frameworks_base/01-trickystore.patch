@@ -1,0 +1,741 @@
+diff --git a/core/java/android/security/trickystore/AttestationUtils.java b/core/java/android/security/trickystore/AttestationUtils.java
+index c699208..85b5f50 100644
+--- a/core/java/android/security/trickystore/AttestationUtils.java
++++ b/core/java/android/security/trickystore/AttestationUtils.java
+@@ -111,6 +111,10 @@ public final class AttestationUtils {
+         return true;
+     }
+ 
++    public static boolean isNullOrZeroBootHash(byte[] hash) {
++        return isNullOrZeroBootKey(hash);
++    }
++
+     public static byte[] getBootKey() {
+         byte[] key = sBootKey;
+         if (!isNullOrZeroBootKey(key)) return key;
+@@ -118,14 +122,13 @@ public final class AttestationUtils {
+             key = sBootKey;
+             if (isNullOrZeroBootKey(key)) {
+                 key = getBootKeyFromProp();
+-                sBootKeyFallback = isNullOrZeroBootKey(key);
+-                if (isNullOrZeroBootKey(key)) key = getBootKeyFromKeybox();
+-                if (isNullOrZeroBootKey(key)) key = loadOrCreatePersisted(BOOT_KEY_FILE);
++                boolean fromKeybox = false;
+                 if (isNullOrZeroBootKey(key)) {
+-                    Log.w(TAG, "No boot key from prop or keybox, using random bytes");
+-                    key = generateRandomBytes(32);
+-                    writePersisted(BOOT_KEY_FILE, key);
++                    key = getBootKeyFromKeybox();
++                    fromKeybox = key != null;
+                 }
++                if (isNullOrZeroBootKey(key)) key = loadOrCreatePersisted(BOOT_KEY_FILE);
++                sBootKeyFallback = fromKeybox;
+                 sBootKey = key;
+             }
+         }
+@@ -211,22 +214,22 @@ public final class AttestationUtils {
+ 
+     public static byte[] getBootHash() {
+         byte[] hash = sBootHash;
+-        if (hash != null) return hash;
++        if (!isNullOrZeroBootHash(hash)) return hash;
+         synchronized (AttestationUtils.class) {
+             hash = sBootHash;
+-            if (hash == null) {
++            if (isNullOrZeroBootHash(hash)) {
+                 hash = getBootHashFromProp();
+-                if (hash == null) hash = readPersisted(HBK_FILE);
+-                if (hash == null && !sTeeBroken) {
++                if (isNullOrZeroBootHash(hash)) hash = readPersisted(HBK_FILE);
++                if (isNullOrZeroBootHash(hash) && !sTeeBroken) {
+                     hash = extractBootHashFromTee();
+-                    if (hash != null) writePersisted(HBK_FILE, hash);
++                    if (!isNullOrZeroBootHash(hash)) writePersisted(HBK_FILE, hash);
+                 }
+                 boolean fromKeybox = false;
+-                if (hash == null) {
++                if (isNullOrZeroBootHash(hash)) {
+                     hash = deriveBootHashFromKeybox();
+                     fromKeybox = hash != null;
+                 }
+-                if (hash == null) {
++                if (isNullOrZeroBootHash(hash)) {
+                     Log.w(TAG, "Failed to get boot hash from prop, disk, TEE, and keybox, using random bytes");
+                     hash = generateRandomBytes(32);
+                     writePersisted(HBK_FILE, hash);
+@@ -247,14 +250,14 @@ public final class AttestationUtils {
+             return;
+         }
+         hash = readPersisted(HBK_FILE);
+-        if (hash != null) {
++        if (!isNullOrZeroBootHash(hash)) {
+             sBootHash = hash;
+             Log.i(TAG, "initBootHash: Boot hash loaded from disk: " + bytesToHex(hash));
+             return;
+         }
+         Log.i(TAG, "initBootHash: No prop or disk state, attempting TEE extraction");
+         hash = extractBootHashFromTee();
+-        if (hash != null) {
++        if (!isNullOrZeroBootHash(hash)) {
+             sBootHashFallback = false;
+             sBootHash = hash;
+             writePersisted(HBK_FILE, hash);
+@@ -363,7 +366,8 @@ public final class AttestationUtils {
+             return null;
+         }
+         try {
+-            return hexStringToByteArray(digest);
++            byte[] hash = hexStringToByteArray(digest);
++            return isNullOrZeroBootHash(hash) ? null : hash;
+         } catch (Exception e) {
+             Log.e(TAG, "Failed to parse vbmeta.digest", e);
+             return null;
+@@ -664,43 +668,63 @@ public final class AttestationUtils {
+                 TrickyStoreService.getInstance().getCustomPatchLevelForPackage(packages), isLong);
+     }
+ 
++    /** Whether [value] is a YYYYMM or YYYYMMDD date, dashes optional, that exists. */
++    public static boolean isValidPatchLevel(String value) {
++        return parsePatchDate(value) != null;
++    }
++
++    /** {year, month, day} of a YYYYMM or YYYYMMDD value, dashes optional; null if invalid. */
++    private static int[] parsePatchDate(String value) {
++        if (value == null) return null;
++        String normalized = value.trim().replace("-", "");
++        if (normalized.length() != 8 && normalized.length() != 6) return null;
++        for (int i = 0; i < normalized.length(); i++) {
++            if (!Character.isDigit(normalized.charAt(i))) return null;
++        }
++        int year = Integer.parseInt(normalized.substring(0, 4));
++        int month = Integer.parseInt(normalized.substring(4, 6));
++        // A month-only value has no day; KeyMint's long form needs a real one.
++        int day = normalized.length() == 8 ? Integer.parseInt(normalized.substring(6, 8)) : 1;
++        return isValidPatchDate(year, month, day) ? new int[] {year, month, day} : null;
++    }
++
+     private static Integer parsePatchLevel(String value, boolean isLong) {
+         if (value == null || value.equalsIgnoreCase("no") || value.equalsIgnoreCase("prop")) {
+             return null;
+         }
+-
+-        String normalized = value.replace("-", "");
+-        try {
+-            if (normalized.length() == 8) {
+-                int year = Integer.parseInt(normalized.substring(0, 4));
+-                int month = Integer.parseInt(normalized.substring(4, 6));
+-                int day = Integer.parseInt(normalized.substring(6, 8));
+-                return isLong ? year * 10000 + month * 100 + day : year * 100 + month;
+-            } else if (normalized.length() == 6) {
+-                int year = Integer.parseInt(normalized.substring(0, 4));
+-                int month = Integer.parseInt(normalized.substring(4, 6));
+-                return isLong ? year * 10000 + month * 100 : year * 100 + month;
+-            }
+-        } catch (NumberFormatException e) {
+-            Log.e(TAG, "Failed to parse patch level: " + value, e);
++        int[] date = parsePatchDate(value);
++        if (date == null) {
++            Log.e(TAG, "Invalid patch level: " + value);
++            return null;
+         }
+-        return null;
++        return isLong ? date[0] * 10000 + date[1] * 100 + date[2] : date[0] * 100 + date[1];
++    }
++
++    private static boolean isValidPatchDate(int year, int month, int day) {
++        return year >= 1 && month >= 1 && month <= 12 && day >= 1
++                && day <= java.time.YearMonth.of(year, month).lengthOfMonth();
+     }
+ 
+     public static int convertPatchLevel(String patchString, boolean isLong) {
+         try {
+             String[] parts = patchString.split("-");
+-            if (isLong && parts.length >= 3) {
+-                return Integer.parseInt(parts[0]) * 10000 + 
+-                       Integer.parseInt(parts[1]) * 100 + 
+-                       Integer.parseInt(parts[2]);
+-            } else if (parts.length >= 2) {
+-                return Integer.parseInt(parts[0]) * 100 + Integer.parseInt(parts[1]);
++            if (parts.length >= 2) {
++                int year = Integer.parseInt(parts[0]);
++                int month = Integer.parseInt(parts[1]);
++                int day = parts.length >= 3 ? Integer.parseInt(parts[2]) : 1;
++                if (isValidPatchDate(year, month, day)) {
++                    return isLong ? year * 10000 + month * 100 + day : year * 100 + month;
++                }
+             }
+         } catch (Exception e) {
+-            Log.e(TAG, "Invalid patch level format: " + patchString, e);
+-        }
+-        return 202404;
++            // Falls through to the current date below.
++        }
++        Log.e(TAG, "Invalid patch level format: " + patchString);
++        java.util.Calendar now = java.util.Calendar.getInstance(
++                java.util.TimeZone.getTimeZone("UTC"));
++        int year = now.get(java.util.Calendar.YEAR);
++        int month = now.get(java.util.Calendar.MONTH) + 1;
++        return isLong ? year * 10000 + month * 100 + 1 : year * 100 + month;
+     }
+ 
+     public static byte[] computeModuleHash() {
+diff --git a/core/java/android/security/trickystore/CertificateHacker.java b/core/java/android/security/trickystore/CertificateHacker.java
+index 7b84c4c..5b13a79 100644
+--- a/core/java/android/security/trickystore/CertificateHacker.java
++++ b/core/java/android/security/trickystore/CertificateHacker.java
+@@ -17,14 +17,15 @@ import com.android.internal.org.bouncycastle.asn1.DERSequence;
+ import com.android.internal.org.bouncycastle.asn1.DERTaggedObject;
+ import com.android.internal.org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+ import com.android.internal.org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
+-import com.android.internal.org.bouncycastle.asn1.x509.Extension;
+ import com.android.internal.org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
++import com.android.internal.org.bouncycastle.asn1.x509.Extension;
+ import com.android.internal.org.bouncycastle.cert.X509CertificateHolder;
+ import com.android.internal.org.bouncycastle.cert.X509v3CertificateBuilder;
+ import com.android.internal.org.bouncycastle.crypto.digests.SHA256Digest;
+ import com.android.internal.org.bouncycastle.crypto.params.ECDomainParameters;
+ import com.android.internal.org.bouncycastle.crypto.params.ECPrivateKeyParameters;
+ import com.android.internal.org.bouncycastle.crypto.params.RSAKeyParameters;
++import com.android.internal.org.bouncycastle.crypto.params.RSAPrivateCrtKeyParameters;
+ import com.android.internal.org.bouncycastle.crypto.signers.ECDSASigner;
+ import com.android.internal.org.bouncycastle.crypto.signers.RSADigestSigner;
+ import com.android.internal.org.bouncycastle.jcajce.provider.asymmetric.ec.BCECPrivateKey;
+@@ -167,17 +168,13 @@ public final class CertificateHacker {
+                 } else if (oidString.equals(Extension.authorityKeyIdentifier.getId())) {
+                     X509CertificateHolder issuerHolder = new X509CertificateHolder(
+                             keybox.certificates.get(0).getEncoded());
+-                    Extension subjectKeyId =
+-                            issuerHolder.getExtension(Extension.subjectKeyIdentifier);
++                    Extension subjectKeyId = issuerHolder.getExtension(Extension.subjectKeyIdentifier);
+                     byte[] issuerKeyId = subjectKeyId != null
+-                            ? SubjectKeyIdentifier.getInstance(
+-                                    subjectKeyId.getParsedValue()).getKeyIdentifier()
++                            ? SubjectKeyIdentifier.getInstance(subjectKeyId.getParsedValue()).getKeyIdentifier()
+                             : MessageDigest.getInstance("SHA-1").digest(
+-                                    issuerHolder.getSubjectPublicKeyInfo()
+-                                            .getPublicKeyData().getBytes());
++                                    issuerHolder.getSubjectPublicKeyInfo().getPublicKeyData().getBytes());
+                     builder.addExtension(Extension.authorityKeyIdentifier,
+-                            leafHolder.getExtension(
+-                                    Extension.authorityKeyIdentifier).isCritical(),
++                            leafHolder.getExtension(Extension.authorityKeyIdentifier).isCritical(),
+                             new AuthorityKeyIdentifier(issuerKeyId));
+                 } else {
+                     builder.addExtension(leafHolder.getExtension(
+@@ -239,7 +236,11 @@ public final class CertificateHacker {
+             return new ECContentSigner(sigAlgId, keyParam);
+         } else if (privateKey instanceof RSAPrivateCrtKey) {
+             RSAPrivateCrtKey rsaKey = (RSAPrivateCrtKey) privateKey;
+-            RSAKeyParameters keyParam = new RSAKeyParameters(true, rsaKey.getModulus(), rsaKey.getPrivateExponent());
++            RSAKeyParameters keyParam = new RSAPrivateCrtKeyParameters(
++                    rsaKey.getModulus(), rsaKey.getPublicExponent(),
++                    rsaKey.getPrivateExponent(), rsaKey.getPrimeP(),
++                    rsaKey.getPrimeQ(), rsaKey.getPrimeExponentP(),
++                    rsaKey.getPrimeExponentQ(), rsaKey.getCrtCoefficient());
+             return new RSAContentSigner(sigAlgId, keyParam);
+         }
+         
+@@ -382,7 +383,7 @@ public final class CertificateHacker {
+         }
+ 
+         byte[] bootHash = rootOfTrustOctet(originalRootOfTrust, 3);
+-        if (bootHash == null) {
++        if (AttestationUtils.isNullOrZeroBootHash(bootHash)) {
+             bootHash = AttestationUtils.getBootHash();
+         }
+ 
+diff --git a/core/java/android/security/trickystore/KeyBoxManager.java b/core/java/android/security/trickystore/KeyBoxManager.java
+index 1be479d..d97f9f3 100644
+--- a/core/java/android/security/trickystore/KeyBoxManager.java
++++ b/core/java/android/security/trickystore/KeyBoxManager.java
+@@ -54,6 +54,7 @@ public class KeyBoxManager {
+     
+     private static final Pattern PEM_HEADER = Pattern.compile("-----BEGIN ([^-]+)-----");
+     private static final Pattern XML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
++    private static final Pattern ZERO_WIDTH = Pattern.compile("[\\u200B-\\u200D\\u2060\\uFEFF]");
+ 
+     /** @hide */
+     public static class KeyBox {
+@@ -127,7 +128,8 @@ public class KeyBoxManager {
+      * A truncated or keyless document leaves the previously loaded keyboxes untouched,
+      * so one bad refresh can't take attestation down.
+      *
+-     * @return false if the document was rejected as incomplete, true otherwise
++     * @return false if the document was rejected as incomplete or holds no usable key,
++     *         true otherwise
+      */
+     public boolean parseKeybox(String xmlContent) {
+         // Parse into a private map and publish it at the end, so a concurrent
+@@ -138,7 +140,43 @@ public class KeyBoxManager {
+             AttestationUtils.invalidateFallbackBootState();
+             return true;
+         }
++        if (!parseInto(next, xmlContent)) return false;
++        if (next.isEmpty()) {
++            Log.e(TAG, "Keybox holds no usable key, keeping the loaded keyboxes");
++            return false;
++        }
++        mKeyboxes = next;
++        AttestationUtils.invalidateFallbackBootState();
++        return true;
++    }
++
++    /**
++     * Dry run of {@link #parseKeybox}: runs the checks the framework applies when it loads a
++     * keybox, without loading anything. Lets a caller refuse a keybox up front instead of
++     * storing one that silently never takes effect. The work includes a sign and verify per
++     * key, so keep it off latency-sensitive paths.
++     *
++     * @param rawXml keybox XML text; decode a base64 payload with
++     *               {@link TrickyStoreService#decodeKeybox} first
++     * @return null if the keybox would load, otherwise a short reason
++     */
++    public static String validate(String rawXml) {
++        if (rawXml == null || rawXml.trim().isEmpty()) return "Keybox is empty";
++        String problem = TrickyStoreService.keyboxProblem(rawXml);
++        if (problem != null) return problem;
++        Map<String, KeyBox> parsed = new ConcurrentHashMap<>();
++        if (!new KeyBoxManager().parseInto(parsed, rawXml)) {
++            return "Incomplete or truncated keybox";
++        }
++        return parsed.isEmpty() ? "No key passed validation" : null;
++    }
+ 
++    /**
++     * Parses [xmlContent] into [next] without touching the loaded keyboxes.
++     *
++     * @return false if the document was rejected as incomplete, true if [next] is to be used
++     */
++    private boolean parseInto(Map<String, KeyBox> next, String xmlContent) {
+         // Truncation is detected by well-formedness, not by NumberOfKeyboxes: the root
+         // element must have closed for a parse failure to still be usable.
+         int depth = 0;
+@@ -292,8 +330,6 @@ public class KeyBoxManager {
+                         + " key(s); NumberOfKeyboxes is advisory, using what parsed");
+             }
+ 
+-            mKeyboxes = next;
+-            AttestationUtils.invalidateFallbackBootState();
+             Log.i(TAG, "Parsed " + next.size() + " keyboxes");
+             return true;
+         } catch (Exception e) {
+@@ -306,8 +342,6 @@ public class KeyBoxManager {
+                 return false;
+             }
+             // Complete document with trailing garbage: everything before it parsed.
+-            mKeyboxes = next;
+-            AttestationUtils.invalidateFallbackBootState();
+             return true;
+         }
+     }
+@@ -341,16 +375,15 @@ public class KeyBoxManager {
+ 
+             if (certificates.isEmpty()) return false;
+ 
+-            X509Certificate issuer = (X509Certificate) certificates.get(0);
+-            if (!normalizedAlgorithm.equalsIgnoreCase(issuer.getPublicKey().getAlgorithm())
+-                    || !normalizedAlgorithm.equalsIgnoreCase(privateKey.getAlgorithm())) {
+-                Log.e(TAG, "Private key or certificate has unexpected algorithm: "
+-                        + normalizedAlgorithm);
++            if (!normalizedAlgorithm.equalsIgnoreCase(privateKey.getAlgorithm())) {
++                Log.e(TAG, "Private key has unexpected algorithm: " + normalizedAlgorithm);
+                 return false;
+             }
+-            // A parsed private key is not necessarily the key for the first certificate.
+-            // Sign and verify a random challenge to reject mismatched material early.
+-            verifyPrivateKey(privateKey, issuer.getPublicKey(), normalizedAlgorithm);
++
++            // Chains aren't always leaf first, and the issuer subject is read from index 0.
++            // Finding the leaf also proves the private key belongs to one of the certificates.
++            certificates = orderChain(privateKey, normalizedAlgorithm, certificates);
++            X509Certificate issuer = (X509Certificate) certificates.get(0);
+             validateCertificateChain(certificates);
+ 
+             KeyPair keyPair = new KeyPair(issuer.getPublicKey(), privateKey);
+@@ -387,6 +420,86 @@ public class KeyBoxManager {
+         }
+     }
+ 
++    /**
++     * Returns [certificates] as a single leaf-to-root path for [privateKey]: the leaf is
++     * the one certificate whose public key matches the private key (proved by signing and
++     * verifying a challenge), and each following certificate is the one that issued the
++     * previous. Exact duplicates are dropped. An ambiguous leaf, or a certificate that
++     * isn't on the path, is rejected. The path isn't required to end in a self-signed
++     * root, so an incomplete chain loads as it always did.
++     */
++    private static List<Certificate> orderChain(PrivateKey privateKey, String algorithm,
++            List<Certificate> certificates) throws Exception {
++        List<X509Certificate> unique = new ArrayList<>();
++        for (Certificate certificate : certificates) {
++            X509Certificate candidate = (X509Certificate) certificate;
++            boolean seen = false;
++            for (X509Certificate known : unique) {
++                if (known.equals(candidate)) {
++                    seen = true;
++                    break;
++                }
++            }
++            if (!seen) unique.add(candidate);
++        }
++
++        X509Certificate leaf = null;
++        for (X509Certificate candidate : unique) {
++            if (!algorithm.equalsIgnoreCase(candidate.getPublicKey().getAlgorithm())) continue;
++            try {
++                verifyPrivateKey(privateKey, candidate.getPublicKey(), algorithm);
++            } catch (Exception e) {
++                continue;
++            }
++            if (leaf != null) {
++                throw new java.security.cert.CertificateException(
++                        "More than one certificate matches the private key");
++            }
++            leaf = candidate;
++        }
++        if (leaf == null) {
++            throw new java.security.cert.CertificateException(
++                    "No certificate matches the private key");
++        }
++
++        List<Certificate> ordered = new ArrayList<>();
++        List<X509Certificate> remaining = new ArrayList<>(unique);
++        X509Certificate current = leaf;
++        while (true) {
++            ordered.add(current);
++            remaining.remove(current);
++            if (current.getIssuerX500Principal().equals(current.getSubjectX500Principal())) {
++                try {
++                    current.verify(current.getPublicKey());
++                    break;
++                } catch (Exception ignored) {
++                    // Self-issued but not self-signed: a key rotation, keep walking.
++                }
++            }
++            X509Certificate next = null;
++            for (X509Certificate candidate : remaining) {
++                if (!candidate.getSubjectX500Principal()
++                        .equals(current.getIssuerX500Principal())) {
++                    continue;
++                }
++                try {
++                    current.verify(candidate.getPublicKey());
++                } catch (Exception e) {
++                    continue;
++                }
++                next = candidate;
++                break;
++            }
++            if (next == null) break;
++            current = next;
++        }
++        if (!remaining.isEmpty()) {
++            throw new java.security.cert.CertificateException(
++                    "Chain contains certificates that are not on the path from the leaf");
++        }
++        return ordered;
++    }
++
+     /**
+      * Checks that each certificate was issued by the next one. Validity dates are
+      * deliberately not enforced, so a keybox with an expired certificate keeps loading.
+@@ -489,7 +602,7 @@ public class KeyBoxManager {
+         return Base64.getDecoder().decode(base64);
+     }
+ 
+-    private String sanitizeXml(String content) {
++    public static String sanitizeXml(String content) {
+         content = content.trim();
+         String[] boms = {"\uFEFF", "\uFFFE", "\u0000\uFEFF"};
+         for (String bom : boms) {
+@@ -497,6 +610,9 @@ public class KeyBoxManager {
+                 content = content.substring(bom.length());
+             }
+         }
++        // Zero-width characters are invisible, survive copy and paste, and are used to
++        // watermark keyboxes. They break PEM decoding and strict parsers.
++        content = ZERO_WIDTH.matcher(content).replaceAll("");
+         content = XML_COMMENT.matcher(content).replaceAll("");
+         return content.trim();
+     }
+diff --git a/core/java/android/security/trickystore/TrickyStoreService.java b/core/java/android/security/trickystore/TrickyStoreService.java
+index b4ae146..5428d7d 100644
+--- a/core/java/android/security/trickystore/TrickyStoreService.java
++++ b/core/java/android/security/trickystore/TrickyStoreService.java
+@@ -1,4 +1,5 @@
+ /*
++ * Copyright (C) 2025-2026 AxionOS
+  *
+  * Licensed under the Apache License, Version 2.0 (the "License");
+  * you may not use this file except in compliance with the License.
+@@ -17,7 +18,6 @@ package android.security.trickystore;
+ 
+ import android.app.ActivityManager;
+ import android.app.IActivityManager;
+-import android.os.Binder;
+ import android.os.RemoteException;
+ import android.os.SystemClock;
+ import android.security.keystore.KeyGenParameterSpec;
+@@ -77,7 +77,7 @@ public class TrickyStoreService {
+     }
+ 
+     // Kill switch for the background keybox revocation check (network, 24h cooldown,
+-    // logging-only: it never changes keybox state).
++    // logging-only: it never changes keybox state). Evolver runs its own check.
+     private static final boolean ENABLE_REVOCATION_CHECK = true;
+ 
+     // Publish package policy atomically. An attestation cannot see half a refresh.
+@@ -108,7 +108,7 @@ public class TrickyStoreService {
+             new PatchConfig(null, Collections.emptyMap());
+     // Attesting through a hooked process breaks STRONG — always skipped
+     // regardless of what mode the target list has for them, and never
+-    // auto-targeted by SpoofManager. Shared so the two can't drift apart.
++    // auto-targeted by AxSpoofManager. Shared so the two can't drift apart.
+     public static final java.util.Set<String> XPOSED_PACKAGES = java.util.Set.of(
+             "org.lsposed.manager",
+             "io.github.lsposed.manager",
+@@ -119,11 +119,49 @@ public class TrickyStoreService {
+             "com.topjohnwu.lsplant.manager",
+             "me.weishu.exposed"
+     );
++    // Apps that don't run integrity checks against the bootloader, so targeting them only
++    // adds work: root managers and tools, and a few general Google and utility apps. Taken
++    // from Tricky Addon's "unnecessary apps" list as shipped in Duck-ToolBox. Not applied
++    // to an existing target list, only offered by Evolver's picker and skipped when
++    // AxSpoofManager auto-targets a new install. Xposed managers are in XPOSED_PACKAGES.
++    public static final java.util.Set<String> UNNECESSARY_PACKAGES = java.util.Set.of(
++            // Root managers
++            "com.topjohnwu.magisk",
++            "io.github.vvb2060.magisk",
++            "io.github.huskydg.magisk",
++            "me.weishu.kernelsu",
++            "com.rifsxd.ksunext",
++            "com.sukisu.ultra",
++            "me.bmax.apatch",
++            "me.garfieldhan.apatch.next",
++            // Root related tools
++            "com.termux",
++            "bin.mt.plus",
++            "bin.mt.plus.canary",
++            "xzr.konabess",
++            "io.github.a13e300.ksuwebui",
++            "moe.shizuku.privileged.api",
++            "com.dergoogler.mmrl",
++            "com.dergoogler.mmrl.wx",
++            // General apps
++            "org.swiftapps.swiftbackup",
++            "com.google.android.apps.docs.editors.docs",
++            "com.google.android.apps.docs.editors.sheets",
++            "com.google.android.apps.docs.editors.slides",
++            "com.google.android.keep",
++            "com.google.android.apps.maps",
++            "com.google.earth",
++            "com.google.android.apps.translate",
++            "com.android.chrome",
++            "com.google.android.youtube",
++            "com.google.android.apps.youtube.music",
++            "org.zwanoo.android.speedtest"
++    );
+     // Default TrickyStore targets, in the same syntax as SPOOF_TRICKYSTORE_TARGET:
+     // "pkg" is AUTO, "pkg?" leaf hack, "pkg!" cert generation, "pkg-" skip.
+-    // SpoofManager writes this into a target setting that was never set, so a
+-    // fresh install attests GMS and friends without anyone opening Settings, and
+-    // the Settings reset and app picker read the same list rather than keeping a copy.
++    // AxSpoofManager writes this into a target setting that was never set, so a
++    // fresh install attests GMS and friends without anyone opening Evolver, and
++    // Evolver's reset and app picker read the same list rather than keeping a copy.
+     public static final String DEFAULT_TARGET_LIST = String.join("\n",
+             "android",
+             // GMS and friends, AUTO mode
+@@ -197,7 +235,6 @@ public class TrickyStoreService {
+     }
+ 
+     private FetchResult fetchFromAms(Fetcher fetcher) {
+-        final long token = Binder.clearCallingIdentity();
+         try {
+             IActivityManager am = ActivityManager.getService();
+             if (am == null) {
+@@ -208,8 +245,6 @@ public class TrickyStoreService {
+         } catch (Exception e) {
+             Log.e(TAG, "Failed to fetch trickystore config; retaining existing values", e);
+             return new FetchResult(false, null);
+-        } finally {
+-            Binder.restoreCallingIdentity(token);
+         }
+     }
+ 
+@@ -226,7 +261,8 @@ public class TrickyStoreService {
+         }
+         String content = fetched.value.trim();
+         try {
+-            Map<String, Mode> parsed = parseTargets(content);
++            Map<String, Mode> parsed = content.startsWith("[")
++                    ? parseTargetsJson(content) : parseTargetsText(content);
+             mPackageModes = Collections.unmodifiableMap(parsed);
+             Log.i(TAG, "Updated target policies: " + parsed.size());
+         } catch (Exception e) {
+@@ -234,14 +270,7 @@ public class TrickyStoreService {
+         }
+     }
+ 
+-    public static Map<String, Mode> parseTargets(String content) throws IOException {
+-        if (content.startsWith("[")) {
+-            return parseTargetsJson(content);
+-        }
+-        return parseTargetsText(content);
+-    }
+-
+-    private static Map<String, Mode> parseTargetsText(String content) {
++    private Map<String, Mode> parseTargetsText(String content) {
+         Map<String, Mode> parsed = new HashMap<>();
+         for (String raw : content.split("\n")) {
+             String line = raw.trim();
+@@ -265,7 +294,7 @@ public class TrickyStoreService {
+         return parsed;
+     }
+ 
+-    private static Map<String, Mode> parseTargetsJson(String content) throws IOException {
++    private Map<String, Mode> parseTargetsJson(String content) throws IOException {
+         Map<String, Mode> parsed = new HashMap<>();
+         try (JsonReader reader = new JsonReader(new StringReader(content))) {
+             reader.beginArray();
+@@ -352,23 +381,42 @@ public class TrickyStoreService {
+         }
+     }
+ 
++    // KeyBoxManager accepts algorithm="ec", single quotes and extra attributes, so the
++    // structural pre-check has to as well.
++    private static final java.util.regex.Pattern KEY_ECDSA = java.util.regex.Pattern.compile(
++            "<Key\\s[^>]*?algorithm\\s*=\\s*[\"'](?:ecdsa|ec)[\"']",
++            java.util.regex.Pattern.CASE_INSENSITIVE);
++    private static final java.util.regex.Pattern KEY_RSA = java.util.regex.Pattern.compile(
++            "<Key\\s[^>]*?algorithm\\s*=\\s*[\"']rsa[\"']",
++            java.util.regex.Pattern.CASE_INSENSITIVE);
++
+     private boolean isValidKeyboxXml(String xml) {
+-        boolean hasEcdsa = xml.contains("<Key algorithm=\"ecdsa\">");
+-        boolean hasRsa = xml.contains("<Key algorithm=\"rsa\">");
+-        boolean hasId = xml.contains("<serial>") || xml.contains("DeviceID");
+-        if (!hasEcdsa && !hasRsa) {
+-            Log.e(TAG, "Keybox validation failed: no ECDSA or RSA key block found");
+-            return false;
+-        }
+-        if (!hasId) {
+-            Log.e(TAG, "Keybox validation failed: no identifier field (serial/DeviceID)");
++        String problem = keyboxProblem(xml);
++        if (problem != null) {
++            Log.e(TAG, "Keybox validation failed: " + problem);
+             return false;
+         }
+-        if (!hasEcdsa) Log.w(TAG, "Keybox warning: missing ECDSA key block");
+-        if (!hasRsa)   Log.w(TAG, "Keybox warning: missing RSA key block");
++        if (!KEY_ECDSA.matcher(xml).find()) Log.w(TAG, "Keybox warning: missing ECDSA key block");
++        if (!KEY_RSA.matcher(xml).find())   Log.w(TAG, "Keybox warning: missing RSA key block");
+         return true;
+     }
+ 
++    /**
++     * Structural check of a keybox document before it is parsed.
++     *
++     * @return null if acceptable, otherwise a short reason
++     */
++    public static String keyboxProblem(String xml) {
++        if (xml == null) return "Keybox is empty";
++        if (!KEY_ECDSA.matcher(xml).find() && !KEY_RSA.matcher(xml).find()) {
++            return "No ECDSA or RSA key block";
++        }
++        if (!xml.contains("<serial>") && !xml.contains("DeviceID")) {
++            return "No serial or DeviceID";
++        }
++        return null;
++    }
++
+     private static String sha256(String text) {
+         try {
+             byte[] digest = MessageDigest.getInstance("SHA-256")
+@@ -379,7 +427,11 @@ public class TrickyStoreService {
+         }
+     }
+ 
+-    private String decodeKeybox(String payload) {
++    /**
++     * Returns the keybox XML text of a payload that is either the XML itself or its base64
++     * encoding, or null if it is neither.
++     */
++    public static String decodeKeybox(String payload) {
+         String trimmed = payload.trim();
+         if (trimmed.startsWith("<")) {
+             return trimmed;
+@@ -456,18 +508,54 @@ public class TrickyStoreService {
+         flushPatchSection(next, currentPackage, system, vendor, boot, all);
+     }
+ 
+-    private static String resolvePatchTemplate(String value) {
++    // YYYY-MM[-DD] where any field may be the literal YYYY / MM / DD placeholder.
++    private static final java.util.regex.Pattern PATCH_TEMPLATE = java.util.regex.Pattern
++            .compile("^(YYYY|\\d{4})-(MM|\\d{2})(?:-(DD|\\d{2}))?$");
++
++    /**
++     * Resolves the "today" keyword and YYYY/MM/DD placeholders against the current UTC
++     * date. A fixed day is clamped to the length of a placeholder-resolved month. Anything
++     * that isn't a template, including plain dates, is returned unchanged.
++     */
++    public static String resolvePatchTemplate(String value) {
+         if (value == null) return null;
+-        java.util.regex.Matcher m = java.util.regex.Pattern
+-            .compile("^YYYY-MM-(\\d{2})$").matcher(value.trim());
+-        if (!m.matches()) return value;
+-        String day = m.group(1);
++        String v = value.trim();
+         java.util.Calendar cal = java.util.Calendar.getInstance(
+             java.util.TimeZone.getTimeZone("UTC"));
+-        return String.format(java.util.Locale.US, "%04d-%02d-%s",
+-            cal.get(java.util.Calendar.YEAR),
+-            cal.get(java.util.Calendar.MONTH) + 1,
+-            day);
++        int nowYear = cal.get(java.util.Calendar.YEAR);
++        int nowMonth = cal.get(java.util.Calendar.MONTH) + 1;
++        int nowDay = cal.get(java.util.Calendar.DAY_OF_MONTH);
++        if (v.equalsIgnoreCase("today")) {
++            return String.format(java.util.Locale.US, "%04d-%02d-%02d", nowYear, nowMonth, nowDay);
++        }
++        java.util.regex.Matcher m = PATCH_TEMPLATE.matcher(v);
++        if (!m.matches()) return value;
++        boolean yearTemplate = "YYYY".equals(m.group(1));
++        boolean monthTemplate = "MM".equals(m.group(2));
++        boolean dayTemplate = "DD".equals(m.group(3));
++        if (!yearTemplate && !monthTemplate && !dayTemplate) return value;
++
++        int year = yearTemplate ? nowYear : Integer.parseInt(m.group(1));
++        int month = monthTemplate ? nowMonth : Integer.parseInt(m.group(2));
++        if (m.group(3) == null) {
++            return String.format(java.util.Locale.US, "%04d-%02d", year, month);
++        }
++        int day = dayTemplate ? nowDay : Integer.parseInt(m.group(3));
++        if ((yearTemplate || monthTemplate) && month >= 1 && month <= 12) {
++            day = Math.min(day, java.time.YearMonth.of(year, month).lengthOfMonth());
++        }
++        return String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month, day);
++    }
++
++    /**
++     * Whether [value] is acceptable as a patch level setting: "no", "prop", a date, or a
++     * template that resolves to a date (see {@link #resolvePatchTemplate}).
++     */
++    public static boolean isValidPatchValue(String value) {
++        if (value == null) return false;
++        String v = value.trim();
++        if (v.equalsIgnoreCase("no") || v.equalsIgnoreCase("prop")) return true;
++        return AttestationUtils.isValidPatchLevel(resolvePatchTemplate(v));
+     }
+ 
+     private void flushPatchSection(PatchConfigBuilder next,
+@@ -729,8 +817,6 @@ public class TrickyStoreService {
+             if (XPOSED_PACKAGES.contains(pkg)) continue;
+             Mode mode = mPackageModes.get(pkg);
+             if (mode == Mode.SKIP) continue;
+-            // GENERATE needs a real keybox to sign the software certificate; without
+-            // one the fallback would emit a key that chains to nothing.
+             if (mode == Mode.GENERATE) return hasKeyboxes();
+             if (mode == Mode.AUTO && hasKeyboxes() && isTeeBroken()) return true;
+         }

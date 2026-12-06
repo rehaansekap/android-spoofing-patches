@@ -1,0 +1,18 @@
+diff --git a/res/xml/system_dashboard_fragment.xml b/res/xml/system_dashboard_fragment.xml
+index 17000c1..da5ff38 100644
+--- a/res/xml/system_dashboard_fragment.xml
++++ b/res/xml/system_dashboard_fragment.xml
+@@ -185,6 +185,13 @@
+         android:order="-350"
+         settings:controller="com.android.settings.widget.SystemAdvancedCategoryController">
+ 
++        <Preference
++            android:key="spoof_option"
++            android:title="@string/spoofing_title"
++            android:summary="@string/spoofing_summary"
++            android:icon="@drawable/ic_settings_security"
++            android:fragment="com.android.settings.system.spoofing.Spoofing" />
++
+         <com.android.settings.spa.preference.ComposePreference
+             android:key="developer_options"
+             settings:controller="com.android.settings.system.DeveloperOptionsController"/>

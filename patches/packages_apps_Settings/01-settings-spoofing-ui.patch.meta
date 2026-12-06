@@ -1,0 +1,21 @@
+Source: ShinkaiProject/shinkai_packages_apps_Settings, branch heptakaideka
+File: src/com/android/settings/system/spoofing/Spoofing.kt
+Original copyright (from the file header, unchanged): SPDX-FileCopyrightText: 2024-2025 PixelOS; SPDX-FileCopyrightText: 2026 ShinkaiProject
+License: Apache-2.0 (see the file header and LICENSE)
+Base this patch applies to: PixelOS-AOSP, branch seventeen (AOSP android-17.0.0_r1)
+Author, date and commit message: NOT changed. This patch is a verbatim diff
+between the Shinkai file and the PixelOS seventeen file. The original
+copyright header inside the file is the attribution; nothing was rewritten.
+Files (new, verbatim from Shinkai):
+ - src/com/android/settings/system/spoofing/Spoofing.kt
+ - src/com/android/settings/system/spoofing/TrickyStore.kt
+ - src/com/android/settings/system/spoofing/TrickyStoreContent.kt
+ - src/com/android/settings/system/spoofing/TrickyStoreAppSettings.kt
+ - src/com/android/settings/system/spoofing/PlayIntegrityFix.kt
+ - src/com/android/settings/system/spoofing/PlayIntegrityFixContent.kt
+ - src/com/android/settings/system/spoofing/PixelPropsSettings.kt
+ - src/com/android/settings/system/spoofing/UserSelectedAppSpoofSettings.kt
+ - src/com/android/settings/system/spoofing/InsetFocusRing.kt
+ - src/com/android/settings/security/applock/SpoofingSharedUi.kt
+ - res/xml/spoofing.xml
+Note: the credit footer is NOT in this patch. It is added separately in patches/credit-footer/ by Raihan Syeka Pramukastie, 2026-12-06.

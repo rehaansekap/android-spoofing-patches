@@ -1,0 +1,693 @@
+diff --git a/core/java/com/android/internal/util/custom/PixelPropsUtils.java b/core/java/com/android/internal/util/custom/PixelPropsUtils.java
+index 80f6e72..6f22c68 100644
+--- a/core/java/com/android/internal/util/custom/PixelPropsUtils.java
++++ b/core/java/com/android/internal/util/custom/PixelPropsUtils.java
+@@ -1,4 +1,8 @@
+ /*
++ * Copyright (C) 2020 The Pixel Experience Project
++ *               2022 StatiXOS
++ *               2021-2022 crDroid Android Project
++ * SPDX-FileCopyrightText: Shinkai
+  * SPDX-License-Identifier: Apache-2.0
+  *
+  * Licensed under the Apache License, Version 2.0 (the "License");
+@@ -48,6 +52,7 @@ import java.util.HashSet;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.regex.Pattern;
++import java.util.regex.Matcher;
+ 
+ import sun.misc.Unsafe;
+ 
+@@ -58,8 +63,11 @@ public final class PixelPropsUtils {
+ 
+     private static final String PACKAGE_ARCORE = "com.google.ar.core";
+     private static final String PACKAGE_GMS = "com.google.android.gms";
++    private static final String PACKAGE_NEXUS_LAUNCHER = "com.google.android.apps.nexuslauncher";
+     private static final String PACKAGE_PHOTOS = "com.google.android.apps.photos";
+     private static final String PACKAGE_SI = "com.google.android.settings.intelligence";
++    private static final String PACKAGE_SNAPCHAT = "com.snapchat.android";
++    private static final String PACKAGE_NETFLIX = "com.netflix.mediaclient";
+ 
+     private static final String PI_PP_TARGETS_KEY = "pi_pp_targets";
+     private static final String PI_PP_MODEL_KEY   = "pi_pp_model";
+@@ -91,10 +99,18 @@ public final class PixelPropsUtils {
+     private static volatile Set<String> mLauncherPkgs;
+     private static volatile Set<String> mExemptedUidPkgs;
+ 
++    // Tensor devices: Pixel 6 and above
++    private static final Pattern TENSOR_PIXEL_PATTERN =
++            Pattern.compile("^Pixel (([6-9]|[1-9][0-9])[a-zA-Z ]*)$");
++
+     // Mainline (first-party SoC) devices: Pixel 8 and above
+     private static final Pattern MAINLINE_PIXEL_PATTERN =
+             Pattern.compile("^Pixel (([89]|[1-9][0-9])([a-zA-Z].*)?)$");
+ 
++    // Any supported Pixel: Pixel 3 and above (covers full GMS support window + current)
++    private static final Pattern SUPPORTED_PIXEL_PATTERN =
++            Pattern.compile("^Pixel ([3-9]|[1-9][0-9])([a-zA-Z ].*)?$");
++
+     // DEFAULT_PP_TARGETS moved to PixelDeviceRepository.DEFAULT_PP_TARGETS — single
+     // source of truth shared with PixelPropsSettings.
+ 
+@@ -110,6 +126,7 @@ public final class PixelPropsUtils {
+     private static final boolean sIsMainlineDevice = detectMainlinePixelDevice();
+ 
+     private static volatile boolean sPhotosSpoofEnabled = true;
++    private static volatile boolean sSnapchatSpoofEnabled = false;
+     private static volatile boolean sPixelPropsSpoofEnabled = true;
+     private static volatile boolean sInitialized = false;
+     private static volatile Set<String> sPpTargets = null;
+@@ -142,6 +159,24 @@ public final class PixelPropsUtils {
+         OFFSET_FIELD = offsetField;
+     }
+ 
++    public static String getBuildID(String fingerprint) {
++        Pattern pattern = Pattern.compile("([A-Za-z0-9]+\\.\\d+\\.\\d+\\.\\w+)");
++        Matcher matcher = pattern.matcher(fingerprint);
++
++        if (matcher.find()) {
++            return matcher.group(1);
++        }
++        return "";
++    }
++
++    public static String getDeviceName(String fingerprint) {
++        String[] parts = fingerprint.split("/");
++        if (parts.length >= 2) {
++            return parts[1];
++        }
++        return "";
++    }
++
+     public static void init(Context context) {
+         if (sInitialized || Process.isIsolated() || context == null) return;
+         sInitialized = true;
+@@ -154,6 +189,8 @@ public final class PixelPropsUtils {
+             try {
+                 sPhotosSpoofEnabled = Settings.Secure.getInt(
+                         cr, Settings.Secure.PI_PHOTOS_SPOOF, 1) == 1;
++                sSnapchatSpoofEnabled = Settings.Secure.getInt(
++                        cr, Settings.Secure.PI_SNAPCHAT_SPOOF, 0) == 1;
+                 sPixelPropsSpoofEnabled = Settings.Secure.getInt(
+                         cr, Settings.Secure.PI_PP_SPOOF, 1) == 1;
+                 final String rawTargets = Settings.Secure.getString(cr, PI_PP_TARGETS_KEY);
+@@ -173,6 +210,8 @@ public final class PixelPropsUtils {
+             };
+             cr.registerContentObserver(
+                     Settings.Secure.getUriFor(Settings.Secure.PI_PHOTOS_SPOOF), false, observer);
++            cr.registerContentObserver(
++                    Settings.Secure.getUriFor(Settings.Secure.PI_SNAPCHAT_SPOOF), false, observer);
+             cr.registerContentObserver(
+                     Settings.Secure.getUriFor(Settings.Secure.PI_PP_SPOOF), false, observer);
+             cr.registerContentObserver(
+@@ -190,13 +229,37 @@ public final class PixelPropsUtils {
+                 || customGoogleCameraPackages.contains(packageName);
+     }
+ 
+-    private static void applyAppSpecificProps(String packageName) {
++    private static void applyAppSpecificProps(Context context, String packageName) {
+         if (packageName.equals(PACKAGE_PHOTOS)) {
+             if (sPhotosSpoofEnabled) {
+                 sPixelXLProps.forEach(PixelPropsUtils::setPropValue);
+             }
+             return;
+         }
++
++        if (packageName.equals(PACKAGE_SNAPCHAT)) {
++            if (sSnapchatSpoofEnabled) {
++                sPixelXLProps.forEach(PixelPropsUtils::setPropValue);
++            }
++            return;
++        }
++
++        if (packageName.equals(PACKAGE_NETFLIX)) {
++            String netflixModel = null;
++            if (context != null) {
++                try {
++                    netflixModel = context.getResources().getString(R.string.config_movieVerifiedKey);
++                } catch (Resources.NotFoundException ignored) {
++                }
++            }
++            if (netflixModel == null || netflixModel.isEmpty()) {
++                netflixModel = SystemProperties.get("ro.netflix.model", "");
++            }
++            if (!netflixModel.isEmpty()) {
++                dlog("Setting model to " + netflixModel + " for Netflix");
++                setPropValue("MODEL", netflixModel);
++            }
++        }
+     }
+ 
+     public static void setProps(Context context) {
+@@ -216,17 +279,107 @@ public final class PixelPropsUtils {
+ 
+         init(context);
+ 
++        Map<String, Object> propsToChange = new HashMap<>();
++
+         propsToChangeGeneric.forEach((k, v) -> setPropValue(k, v));
+ 
+         sIsExcluded = isGoogleCameraPackage(packageName);
+ 
+-        final Set<String> ppTargets = sPpTargets != null
+-                ? sPpTargets : PixelDeviceRepository.DEFAULT_PP_TARGETS;
++        final Set<String> ppTargets;
++        if (sPpTargets == null) {
++            // Pre-assign sentinel so a partial failure doesn't leave sPpTargets null
++            sPpTargets = new ArraySet<>(PixelDeviceRepository.DEFAULT_PP_TARGETS);
++            try {
++                final android.content.ContentResolver cr = context.getContentResolver();
++                final String raw = Settings.Secure.getString(cr, PI_PP_TARGETS_KEY);
++                if (raw != null && !raw.isEmpty()) {
++                    sPpTargets = new ArraySet<>(Arrays.asList(raw.split(",")));
++                }
++                final String model = Settings.Secure.getString(cr, PI_PP_MODEL_KEY);
++                if (model != null && !model.isEmpty()) sPpModel = model;
++            } catch (Throwable t) {
++                // sPpTargets already holds the safe default; no retry next call
++            }
++        }
++        ppTargets = sPpTargets;
++
+         if (!sIsExcluded
+                 && ppTargets.contains(packageName)
+                 && !sIsMainlineDevice
+                 && sPixelPropsSpoofEnabled) {
+-            applyPixelProfile(context, packageName, ppTargets);
++
++            // Resolve model profile from cache, falling back to hardcoded defaults
++            final boolean isTablet = isDeviceTablet(context);
++            Map<String, Object> resolvedProps = null;
++            try {
++                // GMS is pinned to the Mosey codename so Quick Share Phenotype gates
++                final boolean moseySpoofEnabled = sPpTargets != null
++                        && sPpTargets.contains("com.google.android.mosey");
++                final String defaultCodename = isTablet
++                        ? "tangorpro" : PixelDeviceRepository.getDefaultPhoneCodename();
++                final String codename = (packageName.equals(PACKAGE_GMS) && moseySpoofEnabled)
++                        ? MOSEY_PIXEL_CODENAME
++                        : (sPpModel != null && !sPpModel.isEmpty()
++                                ? sPpModel
++                                : defaultCodename);
++                final PixelDeviceRepository.PixelProfile profile =
++                        PixelDeviceRepository.getProfileByCodename(
++                                context, codename, isTablet);
++                if (profile != null) {
++                    resolvedProps = new HashMap<>();
++                    resolvedProps.put("BRAND",       "google");
++                    resolvedProps.put("MANUFACTURER","Google");
++                    resolvedProps.put("BOARD",       profile.getDevice());
++                    resolvedProps.put("DEVICE",      profile.getDevice());
++                    resolvedProps.put("PRODUCT",     profile.getProduct());
++                    resolvedProps.put("HARDWARE",    profile.getDevice());
++                    resolvedProps.put("MODEL",       profile.getModel());
++                    resolvedProps.put("ID",          profile.getBuildId());
++                    resolvedProps.put("TYPE",        "user");
++                    resolvedProps.put("TAGS",        "release-keys");
++                    resolvedProps.put("FINGERPRINT", profile.getFingerprint());
++                }
++            } catch (Throwable t) {
++                dlog("Profile resolve failed, using hardcoded fallback: " + t.getMessage());
++            }
++
++            if (resolvedProps == null) {
++                // getProfileByCodename already falls back through cache → FALLBACK_PROFILES
++                // internally, so this only triggers on a hard exception above.
++                final PixelDeviceRepository.PixelProfile fallback =
++                        PixelDeviceRepository.getProfileByCodename(
++                                context,
++                                isTablet ? "tangorpro" : PixelDeviceRepository.getDefaultPhoneCodename(),
++                                isTablet);
++                resolvedProps = new HashMap<>();
++                if (fallback != null) {
++                    resolvedProps.put("BRAND",       "google");
++                    resolvedProps.put("MANUFACTURER","Google");
++                    resolvedProps.put("BOARD",       fallback.getDevice());
++                    resolvedProps.put("DEVICE",      fallback.getDevice());
++                    resolvedProps.put("PRODUCT",     fallback.getProduct());
++                    resolvedProps.put("HARDWARE",    fallback.getDevice());
++                    resolvedProps.put("MODEL",       fallback.getModel());
++                    resolvedProps.put("ID",          fallback.getBuildId());
++                    resolvedProps.put("TYPE",        "user");
++                    resolvedProps.put("TAGS",        "release-keys");
++                    resolvedProps.put("FINGERPRINT", fallback.getFingerprint());
++                }
++            }
++
++            propsToChange.putAll(resolvedProps);
++
++            dlog("Defining props for: " + packageName);
++            for (Map.Entry<String, Object> prop : propsToChange.entrySet()) {
++                String key = prop.getKey();
++                Object value = prop.getValue();
++                if (propsToKeep.containsKey(packageName) && propsToKeep.get(packageName).contains(key)) {
++                    dlog("Not defining " + key + " prop for: " + packageName);
++                    continue;
++                }
++                dlog("Defining " + key + " prop for: " + packageName);
++                setPropValue(key, value);
++            }
+         }
+ 
+         // Set proper indexing fingerprint
+@@ -238,50 +391,7 @@ public final class PixelPropsUtils {
+             setPropValue("FINGERPRINT", sDeviceFingerprint);
+             return;
+         }
+-        applyAppSpecificProps(packageName);
+-    }
+-
+-    private static void applyPixelProfile(Context context, String packageName,
+-            Set<String> ppTargets) {
+-        final boolean isTablet = isDeviceTablet(context);
+-        final String codename;
+-        if (packageName.equals(PACKAGE_GMS) && ppTargets.contains("com.google.android.mosey")) {
+-            // Quick Share Phenotype gates key on the exact model
+-            codename = MOSEY_PIXEL_CODENAME;
+-        } else if (sPpModel != null && !sPpModel.isEmpty()) {
+-            codename = sPpModel;
+-        } else if (isTablet) {
+-            codename = "tangorpro";
+-        } else {
+-            codename = PixelDeviceRepository.getDefaultPhoneCodename();
+-        }
+-
+-        final PixelDeviceRepository.PixelProfile profile =
+-                PixelDeviceRepository.getStableProfileByCodename(context, codename, isTablet);
+-        if (profile == null) {
+-            return;
+-        }
+-
+-        final Map<String, Object> props = new HashMap<>();
+-        props.put("BRAND", "google");
+-        props.put("MANUFACTURER", "Google");
+-        props.put("BOARD", profile.getDevice());
+-        props.put("DEVICE", profile.getDevice());
+-        props.put("PRODUCT", profile.getProduct());
+-        props.put("HARDWARE", profile.getDevice());
+-        props.put("MODEL", profile.getModel());
+-        props.put("ID", profile.getBuildId());
+-        props.put("FINGERPRINT", profile.getFingerprint());
+-
+-        final ArrayList<String> keep = propsToKeep.get(packageName);
+-        dlog("Defining props for: " + packageName);
+-        for (Map.Entry<String, Object> prop : props.entrySet()) {
+-            if (keep != null && keep.contains(prop.getKey())) {
+-                dlog("Not defining " + prop.getKey() + " prop for: " + packageName);
+-                continue;
+-            }
+-            setPropValue(prop.getKey(), prop.getValue());
+-        }
++        applyAppSpecificProps(context, packageName);
+     }
+ 
+     private static boolean isDeviceTablet(Context context) {
+@@ -364,6 +474,10 @@ public final class PixelPropsUtils {
+         return strArr;
+     }
+ 
++    public static boolean isPackageGoogle(String pkg) {
++        return pkg != null && pkg.toLowerCase().contains("google");
++    }
++
+     private static Set<String> getLauncherPkgs() {
+         synchronized (PixelPropsUtils.class) {
+             if (mLauncherPkgs == null || mLauncherPkgs.isEmpty()) {
+@@ -387,38 +501,105 @@ public final class PixelPropsUtils {
+         }
+     }
+ 
+-    public static boolean isSystemLauncher(int callingUid) {
+-        return isSystemPackageUid(getLauncherPkgs(), callingUid);
++    public static boolean isNexusLauncher(Context context) {
++        try {
++            return PACKAGE_NEXUS_LAUNCHER.equals(
++                    context.getPackageManager().getNameForUid(android.os.Binder.getCallingUid()));
++        } catch (Exception e) {
++            return false;
++        }
+     }
+ 
+-    public static boolean shouldBypassTaskPermission(int callingUid) {
+-        return isSystemPackageUid(getExemptedUidPkgs(), callingUid);
++    public static boolean isSystemLauncher(Context context) {
++        try {
++            return isSystemLauncherInternal(
++                    context.getPackageManager().getNameForUid(android.os.Binder.getCallingUid()));
++        } catch (Exception e) {
++            return false;
++        }
+     }
+ 
+-    public static boolean shouldBypassManageActivityTaskPermission(Context context) {
+-        return shouldBypassTaskPermission(Binder.getCallingUid());
++    public static boolean isSystemLauncher(int callingUid) {
++        try {
++            return isSystemLauncherInternal(
++                    ActivityThread.getPackageManager().getNameForUid(callingUid));
++        } catch (Exception e) {
++            return false;
++        }
+     }
+ 
+-    public static boolean shouldBypassMonitorInputPermission(Context context) {
+-        return shouldBypassTaskPermission(Binder.getCallingUid());
++    public static boolean isSystemLauncherInternal(String callerPackage) {
++        return getLauncherPkgs().contains(callerPackage);
+     }
+ 
+-    private static boolean isSystemPackageUid(Set<String> pkgs, int callingUid) {
+-        for (String pkg : pkgs) {
++    public static boolean shouldBypassTaskPermission(int callingUid) {
++        for (String pkg : getExemptedUidPkgs()) {
+             try {
+                 ApplicationInfo appInfo =
+                         ActivityThread.getPackageManager()
+                                 .getApplicationInfo(pkg, 0, UserHandle.getUserId(callingUid));
+-                if (appInfo != null && appInfo.uid == callingUid && appInfo.isSystemApp()) {
++                if (appInfo.uid == callingUid) {
+                     return true;
+                 }
+             } catch (Exception e) {
+-                dlog("isSystemPackageUid: failed to get appInfo for " + pkg + ": " + e.getMessage());
++                dlog("shouldBypassTaskPermission: failed to get appInfo for uid " + callingUid + ": " + e.getMessage());
+             }
+         }
+         return false;
+     }
+ 
++    public static boolean shouldBypassManageActivityTaskPermission(Context context) {
++        final int callingUid = Binder.getCallingUid();
++        return isSystemLauncher(callingUid)
++                || isPackageGoogle(context.getPackageManager().getNameForUid(callingUid));
++    }
++
++    public static boolean shouldBypassMonitorInputPermission(Context context) {
++        final int callingUid = Binder.getCallingUid();
++        return shouldBypassTaskPermission(callingUid)
++                || isPackageGoogle(context.getPackageManager().getNameForUid(callingUid));
++    }
++
++    // Whitelist of package names to bypass FGS type validation
++    public static boolean shouldBypassFGSValidation(String packageName) {
++        if (Arrays.asList(getStringArrayResSafely(R.array.config_fgsTypeValidationBypassPackages))
++                .contains(packageName)) {
++            dlog("shouldBypassFGSValidation: "
++                    + "Bypassing FGS type validation for whitelisted app: "
++                    + packageName);
++            return true;
++        }
++        return false;
++    }
++
++    // Whitelist of package names to bypass alarm manager validation
++    public static boolean shouldBypassAlarmManagerValidation(String packageName) {
++        if (Arrays.asList(
++                        getStringArrayResSafely(
++                                R.array.config_alarmManagerValidationBypassPackages))
++                .contains(packageName)) {
++            dlog("shouldBypassAlarmManagerValidation: "
++                    + "Bypassing alarm manager validation for whitelisted app: "
++                    + packageName);
++            return true;
++        }
++        return false;
++    }
++
++    // Whitelist of package names to bypass broadcast receiver validation
++    public static boolean shouldBypassBroadcastReceiverValidation(String packageName) {
++        if (Arrays.asList(
++                        getStringArrayResSafely(
++                                R.array.config_broadcastReceiverValidationBypassPackages))
++                .contains(packageName)) {
++            dlog("shouldBypassBroadcastReceiverValidation: "
++                    + "Bypassing broadcast receiver validation for whitelisted app: "
++                    + packageName);
++            return true;
++        }
++        return false;
++    }
++
+     private static boolean detectMainlinePixelDevice() {
+         String model = SystemProperties.get("ro.product.model", "").trim();
+         boolean isPixelSoC = "Google".equalsIgnoreCase(
+@@ -430,6 +611,19 @@ public final class PixelPropsUtils {
+         return sIsMainlineDevice;
+     }
+ 
++    public static boolean isTensorPixelDevice() {
++        String model = SystemProperties.get("ro.product.model", "").trim();
++        // Tensor devices are always Google SoC
++        boolean isPixelSoC = "Google".equalsIgnoreCase(
++                SystemProperties.get("ro.soc.manufacturer"));
++        return isPixelSoC && TENSOR_PIXEL_PATTERN.matcher(model).matches();
++    }
++
++    public static boolean isSupportedPixelDevice() {
++        String model = SystemProperties.get("ro.product.model", "").trim();
++        return SUPPORTED_PIXEL_PATTERN.matcher(model).matches();
++    }
++
+     public static void dlog(String msg) {
+         if (DEBUG) Log.d(TAG, "[" + sProcessName + "] " + msg);
+     }
+diff --git a/core/java/com/android/internal/util/custom/PixelDeviceRepository.java b/core/java/com/android/internal/util/custom/PixelDeviceRepository.java
+index 08b6f84..baad55d 100644
+--- a/core/java/com/android/internal/util/custom/PixelDeviceRepository.java
++++ b/core/java/com/android/internal/util/custom/PixelDeviceRepository.java
+@@ -1,10 +1,12 @@
+ /*
++ * SPDX-FileCopyrightText: Shinkai
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
+ package com.android.internal.util.custom;
+ 
+ import android.content.Context;
++import android.os.Build;
+ import android.provider.Settings;
+ import android.util.Log;
+ 
+@@ -34,7 +36,6 @@ public final class PixelDeviceRepository {
+     private static final String FACTORY_IMAGES_URL = "https://developers.google.com/android/images";
+ 
+     private static volatile List<PixelProfile> sMemoryCache = null;
+-    private static volatile List<PixelProfile> sStableMemoryCache = null;
+     private static final Object sFetchLock = new Object();
+     private static final Object sStableFetchLock = new Object();
+ 
+@@ -183,7 +184,7 @@ public final class PixelDeviceRepository {
+             ));
+ 
+     // The one device Play Integrity spoofing targets by default (and the only one
+-    // marked as recommended). The Pixel 6a canary print is reported to keep
++    // Evolver marks as recommended). The Pixel 6a canary print is reported to keep
+     // RCS working, unlike the flagship canary prints. This is deliberately separate
+     // from GENERATION_ORDER, which still drives the Pixel props spoof for other apps.
+     public static final String PIF_DEFAULT_CODENAME = "bluejay";
+@@ -278,6 +279,25 @@ public final class PixelDeviceRepository {
+                 + yymmdd.substring(4, 6);
+     }
+ 
++    /**
++     * Android release to report for [fingerprint] (brand/product/device:release/id/...).
++     * A Canary fingerprint carries the literal "CANARY" where the release goes, which no
++     * app can read as a version, so that case takes this ROM's own release instead. Null
++     * when there is neither.
++     */
++    public static String releaseFromFingerprint(String fingerprint) {
++        if (fingerprint != null) {
++            final int colon = fingerprint.indexOf(':');
++            final int slash = colon < 0 ? -1 : fingerprint.indexOf('/', colon + 1);
++            if (slash > colon + 1) {
++                final String release = fingerprint.substring(colon + 1, slash);
++                if (!release.equalsIgnoreCase("CANARY")) return release;
++            }
++        }
++        final String own = Build.VERSION.RELEASE;
++        return own == null || own.isEmpty() ? null : own;
++    }
++
+     /**
+      * Returns the codename Play Integrity spoofing should use: the Pixel 6a when it
+      * is in [available], otherwise the newest ranked phone per GENERATION_ORDER.
+@@ -443,7 +463,6 @@ public final class PixelDeviceRepository {
+             }
+ 
+             if (!fresh.isEmpty()) {
+-                sStableMemoryCache = fresh;
+                 writeCache(context, fresh, STABLE_CACHE_KEY);
+                 return fresh;
+             } else {
+@@ -508,31 +527,12 @@ public final class PixelDeviceRepository {
+      */
+     public static PixelProfile getProfileByCodename(Context context, String codename,
+             boolean isTablet) {
+-        List<PixelProfile> cached = sMemoryCache;
+-        if (cached == null) {
+-            cached = readCache(context);
+-            sMemoryCache = cached;
+-        }
+-        return findProfile(cached, codename, isTablet);
+-    }
+-
+-    /**
+-     * Same as getProfileByCodename(), but looks in the stable profiles
+-     * PixelPropsSettings offers.
+-     */
+-    public static PixelProfile getStableProfileByCodename(Context context, String codename,
+-            boolean isTablet) {
+-        List<PixelProfile> cached = sStableMemoryCache;
+-        if (cached == null) {
+-            cached = readCache(context, STABLE_CACHE_KEY);
+-            sStableMemoryCache = cached;
+-        }
+-        return findProfile(cached, codename, isTablet);
+-    }
+-
+-    private static PixelProfile findProfile(List<PixelProfile> cached, String codename,
+-            boolean isTablet) {
+         try {
++            List<PixelProfile> cached = sMemoryCache;
++            if (cached == null) {
++                cached = readCache(context);
++                sMemoryCache = cached;
++            }
+             String defaultCodename = isTablet ? "tangorpro" : "kodiak";
+             PixelProfile result = findByCodename(cached, codename);
+             if (result == null) result = findByCodename(cached, defaultCodename);
+@@ -651,9 +651,7 @@ public final class PixelDeviceRepository {
+         versions.add(knownVersions.get(0) + 1);
+         versions.addAll(knownVersions);
+ 
+-        // Step 2: find the latest QPR download-ota page (mirrors PIF's canary device fetch)
+-        java.util.regex.Pattern qprPattern = java.util.regex.Pattern.compile(
+-                "href=\"(/about/versions/\\d+/qpr(\\d+)/download-ota)\"");
++        // Step 2: find the latest beta download pages (mirrors PIF's canary device fetch)
+         java.util.regex.Pattern rowPattern = java.util.regex.Pattern.compile(
+                 "<tr id=\"([^\"]+)\">\\s*<td[^>]*>([^<]+)</td>",
+                 java.util.regex.Pattern.DOTALL);
+@@ -661,45 +659,53 @@ public final class PixelDeviceRepository {
+         for (int version : versions) {
+             try {
+                 String latestHtml = readUrl(GOOGLE_URL + "/about/versions/" + version);
+-                java.util.regex.Matcher qm = qprPattern.matcher(latestHtml);
+ 
+-                String bestQprPath = null;
++                // Factory image (".../download") and OTA (".../download-ota") pages, for
++                // either a QPR or the base release. Early in a cycle only the base
++                // release has pages, and skipping it would fall back to an older version.
++                java.util.regex.Matcher pm = java.util.regex.Pattern.compile(
++                        "href=\"(/about/versions/" + version
++                        + "(?:/qpr(\\d+))?/download(-ota)?)\"").matcher(latestHtml);
+                 int bestQpr = -1;
+-                while (qm.find()) {
+-                    int qprNum = Integer.parseInt(qm.group(2));
+-                    if (qprNum > bestQpr) {
+-                        bestQpr = qprNum;
+-                        bestQprPath = qm.group(1);
+-                    }
+-                }
+-                if (bestQprPath == null) continue;
+-
+-                // Step 3: extract device codenames from QPR table rows. No known-codename
+-                // filter here — an unlisted device (e.g. an unconfirmed Pixel 11 tier) is
+-                // still picked up the moment Flash Tool/Google publish it. Union device
+-                // codenames from both the OTA and Factory Image pages for this QPR rather
+-                // than picking one source and discarding the other — Google doesn't always
+-                // publish a device to both pages at the same time (e.g. a newer 'a' series
+-                // device can lag on one page), so relying on a single source can silently
+-                // drop a device for a cycle.
+-                String otaHtml = readUrl(GOOGLE_URL + bestQprPath);
+-                String fiPath = bestQprPath.replace("/download-ota", "/download");
+-                String fiHtml;
+-                try {
+-                    fiHtml = readUrl(GOOGLE_URL + fiPath);
+-                } catch (Exception e) {
+-                    fiHtml = ""; // FI page missing/unreachable — fall back to OTA only
++                List<String[]> pages = new ArrayList<>();
++                while (pm.find()) {
++                    int qprNum = pm.group(2) == null ? 0 : Integer.parseInt(pm.group(2));
++                    pages.add(new String[] { pm.group(1), String.valueOf(qprNum) });
++                    if (qprNum > bestQpr) bestQpr = qprNum;
+                 }
+-
++                if (pages.isEmpty()) continue;
++
++                // Step 3: extract device codenames from the newest release's table rows.
++                // No known-codename filter here — an unlisted device (e.g. an unconfirmed
++                // Pixel 11 tier) is still picked up the moment Flash Tool/Google publish
++                // it. Union device codenames from both the OTA and Factory Image pages
++                // rather than picking one source and discarding the other — Google
++                // doesn't always publish a device to both pages at the same time (e.g. a
++                // newer 'a' series device can lag on one page), so relying on a single
++                // source can silently drop a device for a cycle.
++                //
+                 // codename -> friendly model name straight from the page table,
+                 // e.g. "bluejay" -> "Pixel 6a". Preferred over DEVICE_MODEL_MAP
+                 // since it's always current; the map is only a fallback for the
+                 // rare case a row's name cell is empty. OTA is scanned first so
+                 // its naming wins on overlap, matching prior behavior.
++                List<String> paths = new ArrayList<>();
++                for (String[] page : pages) {
++                    if (Integer.parseInt(page[1]) != bestQpr || paths.contains(page[0])) continue;
++                    if (page[0].endsWith("-ota")) paths.add(0, page[0]);
++                    else paths.add(page[0]);
++                }
++
+                 Map<String, String> scrapedModelNames = new HashMap<>();
+                 List<String> deviceCodenames = new ArrayList<>();
+                 Set<String> seenDevices = new HashSet<>();
+-                for (String sourceHtml : new String[] { otaHtml, fiHtml }) {
++                for (String path : paths) {
++                    String sourceHtml;
++                    try {
++                        sourceHtml = readUrl(GOOGLE_URL + path);
++                    } catch (Exception e) {
++                        continue; // page missing/unreachable — use whichever one is left
++                    }
+                     java.util.regex.Matcher rm = rowPattern.matcher(sourceHtml);
+                     while (rm.find()) {
+                         String device = rm.group(1).trim();
+@@ -716,11 +722,8 @@ public final class PixelDeviceRepository {
+ 
+                 // Step 4: get Flash Tool API key (same method as PIF canary fetch)
+                 String flashHtml = readUrl("https://flash.android.com");
+-                java.util.regex.Matcher km = java.util.regex.Pattern.compile(
+-                        "AIza[0-9A-Za-z_-]{35}")
+-                        .matcher(flashHtml);
+-                if (!km.find()) continue;
+-                String apiKey = km.group(0);
++                String apiKey = extractFlashApiKey(flashHtml);
++                if (apiKey == null) continue;
+ 
+                 // Step 5: for each device, hit the Flash Tool API and extract canary fingerprint
+                 long now = System.currentTimeMillis();
+@@ -848,6 +851,26 @@ public final class PixelDeviceRepository {
+         return Collections.emptyList();
+     }
+ 
++    private static final java.util.regex.Pattern FLASH_API_KEY_PATTERN =
++            java.util.regex.Pattern.compile("AIza[0-9A-Za-z_-]{35}");
++    private static final java.util.regex.Pattern FLASH_CLIENT_CONFIG_PATTERN =
++            java.util.regex.Pattern.compile("data-client-config=\"([^\"]*)\"");
++
++    /**
++     * The Flash Tool key lives in the page's data-client-config attribute (HTML-escaped
++     * JSON). Look there first so another Google key on the page is never picked up,
++     * and only fall back to scanning the whole page.
++     */
++    private static String extractFlashApiKey(String html) {
++        java.util.regex.Matcher cm = FLASH_CLIENT_CONFIG_PATTERN.matcher(html);
++        if (cm.find()) {
++            java.util.regex.Matcher km = FLASH_API_KEY_PATTERN.matcher(cm.group(1));
++            if (km.find()) return km.group();
++        }
++        java.util.regex.Matcher km = FLASH_API_KEY_PATTERN.matcher(html);
++        return km.find() ? km.group() : null;
++    }
++
+     /**
+      * Scrapes the public factory-images page for every device section it
+      * lists, returning each device's newest published stable build. This
