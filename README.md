@@ -27,6 +27,38 @@ not already have it.
 | `SOURCES.md` | Per-file source, original copyright, and license — read this first for copyright |
 | `LICENSE` | Apache License 2.0 (the license of the original files) |
 
+## Sources
+
+All patches in this repo are verbatim diffs between the Shinkai files
+below and the PixelOS `seventeen` files below. The full per-file credit
+table is in `SOURCES.md`.
+
+- Shinkai Project, frameworks/base, branch `heptakaideka`:
+  [ShinkaiProject/shinkai_frameworks_base](https://github.com/ShinkaiProject/shinkai_frameworks_base)
+- Shinkai Project, Settings, branch `heptakaideka`:
+  [ShinkaiProject/shinkai_packages_apps_Settings](https://github.com/ShinkaiProject/shinkai_packages_apps_Settings)
+- Shinkai Project, manifest, branch `heptakaideka`:
+  [ShinkaiProject/shinkai_manifest](https://github.com/ShinkaiProject/shinkai_manifest)
+- Shinkai Project, about the ROM:
+  [Shinkai Project: Pure PixelOS AOSP with Hardware-Backed Attestation](https://hafidz.eu.org/blog/shinkai-project-pixelos-aosp)
+- PixelOS, frameworks/base, branch `seventeen` (base for the diff):
+  [PixelOS-AOSP/android_frameworks_base](https://github.com/PixelOS-AOSP/android_frameworks_base)
+- PixelOS, Settings, branch `seventeen` (base for the diff):
+  [PixelOS-AOSP/android_packages_apps_Settings](https://github.com/PixelOS-AOSP/android_packages_apps_Settings)
+- AxionOS, origin of the in-ROM TrickyStore stack
+  (`android.security.trickystore`, AxionOS 2025-2026):
+  [AxionAOSP](https://github.com/AxionAOSP)
+- TrickyStore, the original module by 5ec1cff:
+  [5ec1cff/TrickyStore](https://github.com/5ec1cff/TrickyStore)
+- crDroid, origin of parts of the Spoofing UI and PixelPropsUtils:
+  [crdroidandroid/android_frameworks_base](https://github.com/crdroidandroid/android_frameworks_base)
+- Evolution-X keybox, the keybox fetch URL used by the original Shinkai
+  code (the URL itself was not changed):
+  [Evolution-X/keybox](https://gitea.com/Evolution-X/keybox)
+- Shinkai Project, vendor/custom — **not used**, could not be cloned
+  anonymously (likely private):
+  [ShinkaiProject/android_vendor_shinkai](https://github.com/ShinkaiProject/android_vendor_shinkai)
+
 ## Usage
 
 Copy this folder into the ROM root, then:
